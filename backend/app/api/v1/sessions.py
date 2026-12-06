@@ -156,9 +156,12 @@ _IMG = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png"}
 
 
 @router.post("/{session_id}/observe", response_model=EvidenceResultOut)
-async def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
-                  frame: UploadFile = File(...), user: User = Depends(current_user)):
-    """Camera frame → detector hints → observation agent → deterministic validation."""
+def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
+            frame: UploadFile = File(...), user: User = Depends(current_user)):
+    """Camera frame → detector hints → observation agent → deterministic validation.
+
+    A plain `def` on purpose: FastAPI runs it in a worker thread, so the blocking
+    database work and OpenAI call don't stall the event loop for other requests."""
     db = SessionLocal()
     try:
         sess = _load(db, session_id, user, write=True)
@@ -166,7 +169,7 @@ async def observe(session_id: str, step_id: str = Form(...), method_index: int =
             raise HTTPException(403, "camera evidence requires recording consent for this session")
         if step_id != sess.current_step:
             raise HTTPException(409, {"code": "out_of_sequence", "message": f"current step is '{sess.current_step}'"})
-        data = await frame.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
+        data = frame.file.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
         if len(data) > get_settings().max_evidence_image_mb * 1024 * 1024:
             raise HTTPException(413, "image too large")
         ext = next((e for sig, e in _IMG.items() if data.startswith(sig)), None)
