@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { wsUrl } from "../api/client";
+import { accessToken, wsUrl } from "../api/client";
 
 /** Calls onMessage for every server push. Reconnects with backoff; reports connection state. */
 export function useSessionSocket(sessionId: string | undefined, onMessage: (msg: unknown) => void) {
@@ -18,13 +18,19 @@ export function useSessionSocket(sessionId: string | undefined, onMessage: (msg:
     const connect = () => {
       ws = new WebSocket(wsUrl(`/sessions/${sessionId}/ws`));
       ws.onopen = () => {
-        attempt = 0;
-        setConnected(true);
-        ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 25_000);
+        // Authenticate first; the server pushes nothing until it answers {"type": "ready"}.
+        ws?.send(JSON.stringify({ type: "auth", token: accessToken() ?? "" }));
       };
       ws.onmessage = (e) => {
         try {
-          handler.current(JSON.parse(e.data));
+          const msg = JSON.parse(e.data);
+          if (msg?.type === "ready") {
+            attempt = 0;
+            setConnected(true);
+            ping = setInterval(() => ws?.readyState === WebSocket.OPEN && ws.send("ping"), 25_000);
+            return;
+          }
+          handler.current(msg);
         } catch {
           /* ignore malformed frames */
         }

@@ -157,7 +157,8 @@ Any non-terminal state can move to `ABANDONED`.
 | LLM output drifts from schema | Strict JSON schema, Pydantic re-validation, deterministic compiler |
 | Hallucinated steps | Evidence refs per step, confidence flags, mandatory expert approval |
 | Cost/latency of video analysis | Scene-change sampling, per-segment keyframes, background jobs |
-| Privacy of learner video | Consent per session, org-scoped access, retention policy, frames not stored unless opted in |
+| Privacy of learner video | Consent per session (camera evidence is refused without it), org-scoped access, session frames deleted after `SKILLOS_EVIDENCE_FRAME_RETENTION_DAYS` (default 30) |
+| Several API replicas | Rate-limit counters and live session updates go through Redis when `SKILLOS_REDIS_URL` is set; without it they are per process |
 
 ## 10. First demonstrable milestone (M1)
 

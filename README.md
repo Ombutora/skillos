@@ -78,6 +78,8 @@ docker compose up --build
 
 This starts PostgreSQL, Redis, the API on port 8000, and an RQ worker for video jobs. FFmpeg is included in the image.
 
+With Redis configured, rate limits and live session updates are shared through Redis, so you can run several API replicas behind a load balancer. Without Redis they work per process, which is fine for a single API server.
+
 ## Tests
 
 ```bash
@@ -88,6 +90,10 @@ python -m pytest -q
 ## Configuration
 
 See [.env.example](.env.example). Without OpenAI settings, extraction returns `503 AI is not configured`, camera observation returns 503, and the assistant shows the approved step text with a label saying so. `GET /api/v1/system/capabilities` reports what is configured.
+
+Live session updates use a WebSocket at `/api/v1/sessions/{id}/ws`. The client sends `{"type": "auth", "token": "<access token>"}` as its first message (the token is never put in the URL, where it would end up in logs) and receives `{"type": "ready"}` once accepted.
+
+Camera frames uploaded as evidence are deleted after `SKILLOS_EVIDENCE_FRAME_RETENTION_DAYS` days (default 30, `0` keeps them). Verdicts and scores derived from them are kept.
 
 ## Repository layout
 

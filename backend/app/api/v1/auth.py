@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.pagination import paginate
 from app.api.schemas import LoginIn, Page, RefreshIn, RegisterIn, TokenOut, UserCreateIn, UserOut
 from app.core.audit import audit
 from app.core.db import get_db
@@ -78,8 +79,7 @@ def list_users(role: str | None = None, limit: int = 50, offset: int = 0,
     q = select(User).where(User.org_id == user.org_id)
     if role:
         q = q.where(User.role == Role(role))
-    rows = db.scalars(q.order_by(User.created_at)).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, q.order_by(User.created_at), limit, offset)
 
 
 @router.post("/users", response_model=UserOut, status_code=201)

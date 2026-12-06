@@ -1,3 +1,4 @@
+import asyncio
 import uuid
 
 import jwt
@@ -7,6 +8,7 @@ from sqlalchemy.orm import Session
 
 from app.ai import instruction, observation
 from app.ai.gateway import AIError
+from app.api.pagination import paginate
 from app.api.schemas import (
     AcknowledgeIn,
     AssistIn,
@@ -32,6 +34,7 @@ from app.sessions import hub, orchestrator as orch
 from app.sessions.orchestrator import SessionError, graph_for
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+WS_AUTH_TIMEOUT_S = 10
 
 
 def _raise(e: SessionError):
@@ -85,8 +88,7 @@ def list_sessions(learner_id: str | None = None, state: str | None = None, limit
         q = q.where(LearningSession.learner_id == learner_id)
     if state:
         q = q.where(LearningSession.state == state)
-    rows = db.scalars(q.order_by(LearningSession.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, q.order_by(LearningSession.created_at.desc()), limit, offset)
 
 
 @router.get("/{session_id}")
@@ -269,25 +271,34 @@ def events(session_id: str, user: User = Depends(current_user), db: Session = De
 
 
 @router.websocket("/{session_id}/ws")
-async def ws(websocket: WebSocket, session_id: str, token: str):
-    """Live updates. Browsers can't set headers on WebSockets, so the access token comes as ?token=."""
+async def ws(websocket: WebSocket, session_id: str):
+    """Live updates.
+
+    Browsers can't set headers on WebSockets, and a token in the URL ends up in proxy and
+    access logs. So the client connects, then sends {"type": "auth", "token": "<access token>"}
+    as its first message. Nothing is pushed until that succeeds."""
+    await websocket.accept()
     try:
-        payload = decode_token(token, "access")
-    except jwt.PyJWTError:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_TIMEOUT_S)
+        payload = decode_token(str(first.get("token", "")) if isinstance(first, dict) else "", "access")
+    except (asyncio.TimeoutError, ValueError, jwt.PyJWTError):
         await websocket.close(code=4401)
+        return
+    except WebSocketDisconnect:
         return
     db = SessionLocal()
     try:
         sess = db.get(LearningSession, session_id)
         user = db.get(User, payload["sub"])
-        allowed = sess and user and sess.org_id == user.org_id and (user.role != Role.LEARNER or sess.learner_id == user.id)
+        allowed = (sess and user and user.is_active and sess.org_id == user.org_id
+                   and (user.role != Role.LEARNER or sess.learner_id == user.id))
     finally:
         db.close()
     if not allowed:
         await websocket.close(code=4404)
         return
-    await websocket.accept()
     await hub.subscribe(session_id, websocket)
+    await websocket.send_json({"type": "ready"})
     try:
         while True:
             await websocket.receive_text()  # keepalive pings from the client

@@ -1,3 +1,5 @@
+import asyncio
+import logging
 from contextlib import asynccontextmanager
 
 from fastapi import Depends, FastAPI, Request
@@ -10,7 +12,9 @@ from app.api.v1 import assessments, auth, sessions, skills, videos
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
 from app.core.deps import current_user
+from app.core.retention import purge_expired_frames
 from app.cv.detector import detector_status
+from app.sessions import hub
 from app.sessions.orchestrator import SessionError
 from app.skillgraph.service import SkillError
 
@@ -24,7 +28,30 @@ async def lifespan(_: FastAPI):
 
         with SessionLocal() as db:
             seed(db)
-    yield
+    tasks = [asyncio.create_task(_purge_frames_periodically()), asyncio.create_task(hub.listen())]
+    try:
+        yield
+    finally:
+        for t in tasks:
+            t.cancel()
+
+
+PURGE_INTERVAL_S = 6 * 3600
+
+
+def _purge_once() -> None:
+    with SessionLocal() as db:
+        purge_expired_frames(db)
+
+
+async def _purge_frames_periodically() -> None:
+    """Apply the camera-frame retention policy at startup and then every few hours."""
+    while True:
+        try:
+            await asyncio.to_thread(_purge_once)
+        except Exception:
+            logging.getLogger(__name__).exception("frame retention purge failed")
+        await asyncio.sleep(PURGE_INTERVAL_S)
 
 
 app = FastAPI(title="SkillOS API", version="0.1.0", lifespan=lifespan,

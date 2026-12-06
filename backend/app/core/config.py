@@ -20,6 +20,9 @@ class Settings(BaseSettings):
     max_upload_mb: int = 500
     allowed_video_types: tuple[str, ...] = ("video/mp4", "video/quicktime", "video/webm")
     max_evidence_image_mb: int = 8
+    # Camera frames uploaded as session evidence are deleted after this many days (0 = keep forever).
+    # Verdicts and scores derived from them are kept.
+    evidence_frame_retention_days: int = 30
 
     # OpenAI. Read without the SKILLOS_ prefix so the standard variable works.
     openai_api_key: str | None = None
