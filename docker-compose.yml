@@ -1,3 +1,14 @@
+# Local and single-server deployment. Open http://localhost:8080 (web app + API on one origin).
+# For production at scale, run the same images on Kubernetes or ECS with managed PostgreSQL
+# and Redis; see docs/deployment.md.
+
+x-backend-env: &backend-env
+  SKILLOS_DATABASE_URL: postgresql+psycopg://skillos:${POSTGRES_PASSWORD:-skillos-dev}@db:5432/skillos
+  SKILLOS_REDIS_URL: redis://redis:6379/0
+  SKILLOS_AUTO_CREATE_SCHEMA: "false"   # the migrate service owns the schema
+  SKILLOS_PUBLIC_WEB_URL: ${SKILLOS_PUBLIC_WEB_URL:-http://localhost:8080}
+  SKILLOS_PUBLIC_API_URL: ${SKILLOS_PUBLIC_WEB_URL:-http://localhost:8080}
+
 services:
   db:
     image: postgres:16-alpine
@@ -17,16 +28,23 @@ services:
       test: ["CMD", "redis-cli", "ping"]
       interval: 5s
 
+  # Applies database migrations, then exits. The API starts only after it succeeds.
+  migrate:
+    build: ./backend
+    command: ["alembic", "upgrade", "head"]
+    env_file: [.env]
+    environment: *backend-env
+    depends_on:
+      db: {condition: service_healthy}
+
   api:
     build: ./backend
     env_file: [.env]
-    environment:
-      SKILLOS_DATABASE_URL: postgresql+psycopg://skillos:${POSTGRES_PASSWORD:-skillos-dev}@db:5432/skillos
-      SKILLOS_REDIS_URL: redis://redis:6379/0
+    environment: *backend-env
     volumes: [storage:/data/storage]
     ports: ["8000:8000"]
     depends_on:
-      db: {condition: service_healthy}
+      migrate: {condition: service_completed_successfully}
       redis: {condition: service_healthy}
 
   worker:
@@ -34,10 +52,18 @@ services:
     command: ["rq", "worker", "skillos", "--url", "redis://redis:6379/0"]
     env_file: [.env]
     environment:
-      SKILLOS_DATABASE_URL: postgresql+psycopg://skillos:${POSTGRES_PASSWORD:-skillos-dev}@db:5432/skillos
-      SKILLOS_REDIS_URL: redis://redis:6379/0
+      <<: *backend-env
       SKILLOS_SEED_DEMO_DATA: "false"
     volumes: [storage:/data/storage]
+    depends_on:
+      migrate: {condition: service_completed_successfully}
+      redis: {condition: service_healthy}
+
+  web:
+    build: ./frontend
+    environment:
+      API_UPSTREAM: http://api:8000
+    ports: ["8080:8080"]
     depends_on: [api]
 
 volumes:
