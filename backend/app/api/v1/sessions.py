@@ -1,7 +1,6 @@
 import asyncio
 import uuid
 
-import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.orm import Session
@@ -27,7 +26,7 @@ from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.deps import current_user, require, same_org
-from app.core.security import decode_token
+from app.core.auth import AuthError, user_from_access_token
 from app.cv.detector import detect
 from app.models import LearningSession, Role, Skill, User, ValidationResult
 from app.sessions import hub, orchestrator as orch
@@ -280,17 +279,21 @@ async def ws(websocket: WebSocket, session_id: str):
     await websocket.accept()
     try:
         first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_TIMEOUT_S)
-        payload = decode_token(str(first.get("token", "")) if isinstance(first, dict) else "", "access")
-    except (asyncio.TimeoutError, ValueError, jwt.PyJWTError):
+        token = str(first.get("token", "")) if isinstance(first, dict) else ""
+    except (asyncio.TimeoutError, ValueError):
         await websocket.close(code=4401)
         return
     except WebSocketDisconnect:
         return
     db = SessionLocal()
     try:
+        try:
+            user, _ = user_from_access_token(db, token)
+        except AuthError:
+            await websocket.close(code=4401)
+            return
         sess = db.get(LearningSession, session_id)
-        user = db.get(User, payload["sub"])
-        allowed = (sess and user and user.is_active and sess.org_id == user.org_id
+        allowed = (sess and sess.org_id == user.org_id
                    and (user.role != Role.LEARNER or sess.learner_id == user.id))
     finally:
         db.close()
