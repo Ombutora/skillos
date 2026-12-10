@@ -60,3 +60,26 @@ def purge_expired_frames(db: Session, now: datetime | None = None) -> int:
         log.info("retention: removed %d camera frames older than %d days", removed, days)
     return removed
 
+
+
+def purge_expired_records(db: Session, now: datetime | None = None) -> dict:
+    """Delete old audit entries (if a retention is set), finished sign-in sessions and used SSO codes."""
+    from sqlalchemy import delete, or_
+
+    from app.models import AuditLog, AuthSession, SsoLoginCode
+
+    s = get_settings()
+    now = now or datetime.now(UTC)
+    out = {}
+    if s.audit_retention_days > 0:
+        out["audit_logs"] = db.execute(delete(AuditLog).where(
+            AuditLog.created_at < now - timedelta(days=s.audit_retention_days))).rowcount
+    # Ended sessions are kept a month so admins can still see recent sign-outs.
+    out["auth_sessions"] = db.execute(delete(AuthSession).where(or_(
+        AuthSession.expires_at < now - timedelta(days=30),
+        AuthSession.revoked_at < now - timedelta(days=30)))).rowcount
+    out["sso_codes"] = db.execute(delete(SsoLoginCode).where(SsoLoginCode.expires_at < now - timedelta(hours=1))).rowcount
+    db.commit()
+    if any(out.values()):
+        log.info("retention: removed %s", out)
+    return out

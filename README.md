@@ -18,9 +18,12 @@ First domain: **low-voltage (12 V) solar lighting installation and troubleshooti
 | Video → skill extraction pipeline (FFmpeg + OpenAI) | ✅ implemented; needs `OPENAI_API_KEY`, `OPENAI_MODEL` and FFmpeg to run. Not yet tested against a real video |
 | Camera observation (OpenAI vision) | ✅ implemented; needs OpenAI config. Tests use a stub |
 | YOLO detector | interface only; needs weights trained on solar components |
-| React web app (13 pages: landing, auth, dashboards, library, workspace with camera, capture, review/graph editor, reports, competency, org, admin) | ✅ builds and runs against the API; camera flow needs a real browser + OpenAI config |
+| React web app (landing, sign-in with SSO, dashboards, library, workspace with camera, capture, review/graph editor, reports, competency, org, admin console, account) | ✅ builds and runs against the API; camera flow needs a real browser + OpenAI config |
 | Android app (Kotlin) | ⏳ planned |
-| Alembic migrations | ⏳ planned (tables are created on startup for now) |
+| Alembic migrations | ✅ versioned schema; CI checks the models match |
+| Enterprise identity: OIDC single sign-on, SCIM 2.0 provisioning, server-side sessions, lockout | ✅ working, tested against a fake identity provider; see [docs/identity.md](docs/identity.md) |
+| Audit log with CSV / JSON Lines export | ✅ working, tested |
+| Operations: JSON logs, request ids, Prometheus metrics, readiness probe, production config checks | ✅ working, tested; see [docs/deployment.md](docs/deployment.md) |
 
 ## How it decides things
 
@@ -67,7 +70,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:5173. The dev server proxies `/api` (including WebSockets) to the API.
+Open http://localhost:5173. The dev server proxies `/api` (including WebSockets) and `/scim` to the API.
 
 ## Run with Docker
 
@@ -76,9 +79,13 @@ cp .env.example .env    # fill in values
 docker compose up --build
 ```
 
-This starts PostgreSQL, Redis, the API on port 8000, and an RQ worker for video jobs. FFmpeg is included in the image.
+This starts PostgreSQL, Redis, a one-off migration job, the API on port 8000, an RQ worker for video jobs (FFmpeg included), and the web app at **http://localhost:8080**, which serves the app and forwards `/api` and `/scim` to the API on the same origin.
 
 With Redis configured, rate limits and live session updates are shared through Redis, so you can run several API replicas behind a load balancer. Without Redis they work per process, which is fine for a single API server.
+
+## Running in production
+
+See [docs/deployment.md](docs/deployment.md) for the release procedure, production settings, sizing, monitoring and data protection, and [docs/identity.md](docs/identity.md) for connecting Microsoft Entra ID, Okta, Google Workspace and other identity providers. With `SKILLOS_ENV=production` the API refuses to start with unsafe settings.
 
 ## Tests
 
@@ -86,6 +93,10 @@ With Redis configured, rate limits and live session updates are shared through R
 cd backend
 python -m pytest -q
 ```
+
+CI (`.github/workflows/ci.yml`) runs the suite on SQLite and PostgreSQL, checks migrations against the models, builds the web app and both Docker images. Set `SKILLOS_TEST_DATABASE_URL` to run the suite against your own PostgreSQL.
+
+To change the database schema, edit the models, then run `alembic revision --autogenerate -m "what changed"` in `backend/` and review the generated file.
 
 ## Configuration
 
@@ -99,7 +110,8 @@ Camera frames uploaded as evidence are deleted after `SKILLOS_EVIDENCE_FRAME_RET
 
 ```
 backend/app/
-  core/         config, db, security, auth deps, rate limit, audit
+  core/         config, db, security, sessions, OIDC, crypto, observability, rate limit, audit, retention
+  api/scim.py   SCIM 2.0 provisioning
   models/       SQLAlchemy models
   api/v1/       routers
   skillgraph/   schema, validator, graph, publish service
@@ -117,5 +129,7 @@ frontend/src/
   features/     learning workspace panels
   hooks/        data, camera and live-session hooks
   pages/        routes
-docs/           architecture
+docs/           architecture, deployment, identity (SSO/SCIM)
+backend/migrations/  Alembic migrations
+.github/workflows/   CI
 ```

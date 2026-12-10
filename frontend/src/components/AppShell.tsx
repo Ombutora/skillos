@@ -13,6 +13,7 @@ const NAV: { to: string; label: string; roles: Role[]; end?: boolean }[] = [
   { to: "/app/competency", label: "My competency", roles: ["learner"] },
   { to: "/app/org", label: "Organization", roles: ["expert", "admin"] },
   { to: "/app/admin", label: "Administration", roles: ["admin"] },
+  { to: "/app/account", label: "Your account", roles: ["learner", "expert", "admin"] },
 ];
 
 export function AppShell() {
@@ -39,7 +40,7 @@ export function AppShell() {
     <div className="flex min-h-full">
       <aside className="sticky top-0 hidden h-screen w-60 shrink-0 flex-col justify-between bg-ink-900 p-4 lg:flex">
         <div className="space-y-8"><div className="px-2 pt-1"><Logo dark /></div>{nav}</div>
-        <UserBox name={user.full_name} role={user.role} onLogout={logout} />
+        <UserBox name={user.full_name} role={user.role} onLogout={() => void logout()} />
       </aside>
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex items-center justify-between bg-ink-900 px-4 py-3 lg:hidden">
@@ -48,7 +49,7 @@ export function AppShell() {
             <svg viewBox="0 0 24 24" className="h-5 w-5" fill="none" stroke="currentColor" strokeWidth="2"><path d="M4 7h16M4 12h16M4 17h16" /></svg>
           </button>
         </header>
-        {open && <div className="space-y-4 bg-ink-900 p-4 lg:hidden">{nav}<UserBox name={user.full_name} role={user.role} onLogout={logout} /></div>}
+        {open && <div className="space-y-4 bg-ink-900 p-4 lg:hidden">{nav}<UserBox name={user.full_name} role={user.role} onLogout={() => void logout()} /></div>}
         <main className="mx-auto w-full max-w-7xl flex-1 px-4 py-6 sm:px-6 lg:px-8 lg:py-8"><Outlet /></main>
       </div>
     </div>

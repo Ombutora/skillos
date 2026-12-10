@@ -1,7 +1,30 @@
 export type Role = "admin" | "expert" | "learner";
 export type Verdict = "VERIFIED" | "UNCERTAIN" | "FAILED";
 
-export interface User { id: string; email: string; full_name: string; role: Role; org_id: string }
+export interface User {
+  id: string; email: string; full_name: string; role: Role; org_id: string;
+  is_active?: boolean; source?: "password" | "sso" | "scim"; last_login_at?: string | null; created_at?: string | null;
+}
+
+export interface AuthSession {
+  id: string; method: string; ip: string | null; user_agent: string | null;
+  created_at: string; last_used_at: string | null; current: boolean;
+}
+
+export interface IdentityProvider {
+  issuer: string; client_id: string; enabled: boolean; enforce_sso: boolean; auto_provision: boolean;
+  default_role: Role; allowed_domains: string[]; role_mapping: { claim?: string; admin?: string[]; expert?: string[]; learner?: string[] };
+  has_client_secret: boolean; redirect_uri: string; login_url: string;
+}
+
+export interface ScimToken { id: string; name: string; prefix: string; created_at: string; last_used_at: string | null; revoked_at: string | null; token?: string }
+
+export interface AuditEntry {
+  id: string; created_at: string; actor_id: string | null; actor_email: string | null; action: string;
+  target_type: string | null; target_id: string | null; details: Record<string, unknown>; ip: string | null; request_id: string | null;
+}
+
+export interface SsoDiscovery { organization: string; slug: string; sso_enabled: boolean; enforce_sso: boolean; login_url: string | null }
 export interface Page<T> { items: T[]; total: number; limit: number; offset: number }
 
 export interface Skill {

@@ -4,11 +4,12 @@ import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
 import { AuthProvider } from "./auth/AuthContext";
 import { AppShell, RequireRole } from "./components/AppShell";
 import "./index.css";
-import { Login, Register } from "./pages/Auth";
+import { AccountPage, AdminPage } from "./pages/Admin";
+import { Login, Register, SsoCallback } from "./pages/Auth";
 import { Capture, ExpertDashboard } from "./pages/Expert";
 import Landing from "./pages/Landing";
 import { CompetencyProfile, LearnerDashboard, ReportPage, SkillDetailPage, SkillLibrary } from "./pages/Learner";
-import { AdminPage, OrgDashboard } from "./pages/Org";
+import { OrgDashboard } from "./pages/Org";
 import Review from "./pages/Review";
 import Workspace from "./pages/Workspace";
 
@@ -22,6 +23,7 @@ createRoot(document.getElementById("root")!).render(
           <Route path="/" element={<Landing />} />
           <Route path="/login" element={<Login />} />
           <Route path="/register" element={<Register />} />
+          <Route path="/sso/callback" element={<SsoCallback />} />
           <Route path="/app" element={<AppShell />}>
             <Route index element={<LearnerDashboard />} />
             <Route path="skills" element={<SkillLibrary />} />
@@ -34,6 +36,7 @@ createRoot(document.getElementById("root")!).render(
             <Route path="capture" element={<RequireRole roles={[...staff]}><Capture /></RequireRole>} />
             <Route path="org" element={<RequireRole roles={[...staff]}><OrgDashboard /></RequireRole>} />
             <Route path="admin" element={<RequireRole roles={["admin"]}><AdminPage /></RequireRole>} />
+            <Route path="account" element={<AccountPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>
