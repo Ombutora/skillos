@@ -5,7 +5,8 @@ from pathlib import Path
 
 _tmp = Path(tempfile.mkdtemp(prefix="skillos-test-"))
 os.environ.update({
-    "SKILLOS_DATABASE_URL": f"sqlite:///{(_tmp / 'test.db').as_posix()}",
+    # CI also runs the suite against PostgreSQL by setting SKILLOS_TEST_DATABASE_URL.
+    "SKILLOS_DATABASE_URL": os.environ.get("SKILLOS_TEST_DATABASE_URL") or f"sqlite:///{(_tmp / 'test.db').as_posix()}",
     "SKILLOS_STORAGE_DIR": str(_tmp / "storage"),
     "SKILLOS_SEED_DEMO_DATA": "false",
     "SKILLOS_JWT_SECRET": "test-secret-key-that-is-long-enough-for-hs256",

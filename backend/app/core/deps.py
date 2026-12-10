@@ -1,27 +1,26 @@
 from collections.abc import Callable
 
-import jwt
-from fastapi import Depends, HTTPException, status
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
+from app.core.auth import AuthError, user_from_access_token
 from app.core.db import get_db
-from app.core.security import decode_token
 from app.models import Role, User
 
 _bearer = HTTPBearer(auto_error=False)
 
 
-def current_user(creds: HTTPAuthorizationCredentials | None = Depends(_bearer), db: Session = Depends(get_db)) -> User:
+def current_user(request: Request, creds: HTTPAuthorizationCredentials | None = Depends(_bearer),
+                 db: Session = Depends(get_db)) -> User:
     if creds is None:
         raise HTTPException(status.HTTP_401_UNAUTHORIZED, "not authenticated")
     try:
-        payload = decode_token(creds.credentials, "access")
-    except jwt.PyJWTError:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "invalid or expired token") from None
-    user = db.get(User, payload["sub"])
-    if user is None or not user.is_active:
-        raise HTTPException(status.HTTP_401_UNAUTHORIZED, "user not found or inactive")
+        user, sess = user_from_access_token(db, creds.credentials)
+    except AuthError as e:
+        raise HTTPException(status.HTTP_401_UNAUTHORIZED, e.message) from None
+    request.state.auth_session_id = sess.id
+    request.state.user_id = user.id
     return user
 
 

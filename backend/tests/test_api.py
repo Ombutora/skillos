@@ -141,3 +141,14 @@ def test_extraction_compiler_keeps_gaps_visible():
     assert s["required_tools"] == ["insulated_screwdriver"]
     rep = validate_graph(g)
     assert "polarity_needs_measurement" in {e.code for e in rep.errors}
+
+
+def test_pagination_counts_and_slices_in_the_database(client, expert):
+    first = client.get(f"/api/v1/skills?limit=2", headers=expert).json()
+    assert first["total"] == 3 and len(first["items"]) == 2 and first["limit"] == 2
+    rest = client.get(f"/api/v1/skills?limit=2&offset=2", headers=expert).json()
+    assert rest["total"] == 3 and len(rest["items"]) == 1
+    assert {s["id"] for s in first["items"]}.isdisjoint(s["id"] for s in rest["items"])
+    clamped = client.get(f"/api/v1/skills?limit=0&offset=-5", headers=expert).json()
+    assert clamped["limit"] == 1 and clamped["offset"] == 0 and len(clamped["items"]) == 1
+    assert client.get(f"/api/v1/skills?limit=5000", headers=expert).json()["limit"] == 100

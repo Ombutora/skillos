@@ -2,6 +2,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.pagination import paginate
 from app.api.schemas import CompetencyOut, Page, ReportOut
 from app.assessment.scoring import CRITERIA, LEVELS
 from app.core.db import get_db
@@ -21,8 +22,7 @@ def list_reports(learner_id: str | None = None, skill_id: str | None = None, lim
         q = q.where(AssessmentReport.learner_id == learner_id)
     if skill_id:
         q = q.where(AssessmentReport.skill_id == skill_id)
-    rows = db.scalars(q.order_by(AssessmentReport.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, q.order_by(AssessmentReport.created_at.desc()), limit, offset)
 
 
 @router.get("/assessments/criteria")

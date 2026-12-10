@@ -86,5 +86,6 @@ export async function api<T>(path: string, init: RequestInit & { json?: unknown 
 
 export function wsUrl(path: string): string {
   const proto = location.protocol === "https:" ? "wss:" : "ws:";
-  return `${proto}//${location.host}${BASE}${path}?token=${encodeURIComponent(accessToken() ?? "")}`;
+  // No token in the URL: it would end up in proxy and access logs. The socket sends it as its first message.
+  return `${proto}//${location.host}${BASE}${path}`;
 }

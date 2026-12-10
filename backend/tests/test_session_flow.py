@@ -272,7 +272,9 @@ def test_same_skill_trains_learners_consistently(client, learner, vision):
 def test_websocket_pushes_validation(client, learner, vision):
     run = Run(client, learner, "solar_installation_001")
     token = learner["Authorization"].split()[1]
-    with client.websocket_connect(f"{API}/sessions/{run.id}/ws?token={token}") as ws:
+    with client.websocket_connect(f"{API}/sessions/{run.id}/ws") as ws:
+        ws.send_json({"type": "auth", "token": token})
+        assert ws.receive_json() == {"type": "ready"}
         run.observe("identify_components")
         msg = ws.receive_json()
         assert msg["type"] == "validation"
@@ -286,5 +288,45 @@ def test_websocket_rejects_bad_token(client, learner):
 
     run = Run(client, learner, "solar_installation_001")
     with pytest.raises(WebSocketDisconnect):
-        with client.websocket_connect(f"{API}/sessions/{run.id}/ws?token=bogus") as ws:
+        with client.websocket_connect(f"{API}/sessions/{run.id}/ws") as ws:
+            ws.send_json({"type": "auth", "token": "bogus"})
             ws.receive_json()
+
+
+def test_websocket_rejects_message_without_token(client, learner):
+    import pytest
+    from starlette.websockets import WebSocketDisconnect
+
+    run = Run(client, learner, "solar_installation_001")
+    with pytest.raises(WebSocketDisconnect) as e:
+        with client.websocket_connect(f"{API}/sessions/{run.id}/ws") as ws:
+            ws.send_text("ping")
+            ws.receive_json()
+    assert e.value.code == 4401
+
+
+def test_expired_camera_frames_are_purged(client, learner, vision, db):
+    from datetime import UTC, datetime, timedelta
+    from pathlib import Path
+
+    from sqlalchemy import select
+
+    from app.core.retention import purge_expired_frames
+    from app.models import ActionObservation
+
+    run = Run(client, learner, "solar_installation_001")
+    run.observe("identify_components")
+    obs = db.scalars(select(ActionObservation).where(ActionObservation.session_id == run.id)).one()
+    frame = Path(obs.frame_path)
+    assert frame.is_file()
+
+    assert purge_expired_frames(db) == 0  # still inside the retention window
+    assert frame.is_file()
+
+    # >= 1: frames left in the shared test storage by earlier tests are past the window too.
+    assert purge_expired_frames(db, now=datetime.now(UTC) + timedelta(days=31)) >= 1
+    db.expire_all()
+    assert not frame.exists()
+    assert db.get(ActionObservation, obs.id).frame_path is None
+    # The verdict derived from the frame is kept.
+    assert run.state["verified_steps"] == ["identify_components"]

@@ -1,12 +1,13 @@
+import asyncio
 import uuid
 
-import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai import instruction, observation
 from app.ai.gateway import AIError
+from app.api.pagination import paginate
 from app.api.schemas import (
     AcknowledgeIn,
     AssistIn,
@@ -25,13 +26,14 @@ from app.core.audit import audit
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
 from app.core.deps import current_user, require, same_org
-from app.core.security import decode_token
+from app.core.auth import AuthError, user_from_access_token
 from app.cv.detector import detect
 from app.models import LearningSession, Role, Skill, User, ValidationResult
 from app.sessions import hub, orchestrator as orch
 from app.sessions.orchestrator import SessionError, graph_for
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
+WS_AUTH_TIMEOUT_S = 10
 
 
 def _raise(e: SessionError):
@@ -85,8 +87,7 @@ def list_sessions(learner_id: str | None = None, state: str | None = None, limit
         q = q.where(LearningSession.learner_id == learner_id)
     if state:
         q = q.where(LearningSession.state == state)
-    rows = db.scalars(q.order_by(LearningSession.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, q.order_by(LearningSession.created_at.desc()), limit, offset)
 
 
 @router.get("/{session_id}")
@@ -156,9 +157,12 @@ _IMG = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png"}
 
 
 @router.post("/{session_id}/observe", response_model=EvidenceResultOut)
-async def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
-                  frame: UploadFile = File(...), user: User = Depends(current_user)):
-    """Camera frame → detector hints → observation agent → deterministic validation."""
+def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
+            frame: UploadFile = File(...), user: User = Depends(current_user)):
+    """Camera frame → detector hints → observation agent → deterministic validation.
+
+    A plain `def` on purpose: FastAPI runs it in a worker thread, so the blocking
+    database work and OpenAI call don't stall the event loop for other requests."""
     db = SessionLocal()
     try:
         sess = _load(db, session_id, user, write=True)
@@ -166,7 +170,7 @@ async def observe(session_id: str, step_id: str = Form(...), method_index: int =
             raise HTTPException(403, "camera evidence requires recording consent for this session")
         if step_id != sess.current_step:
             raise HTTPException(409, {"code": "out_of_sequence", "message": f"current step is '{sess.current_step}'"})
-        data = await frame.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
+        data = frame.file.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
         if len(data) > get_settings().max_evidence_image_mb * 1024 * 1024:
             raise HTTPException(413, "image too large")
         ext = next((e for sig, e in _IMG.items() if data.startswith(sig)), None)
@@ -266,25 +270,38 @@ def events(session_id: str, user: User = Depends(current_user), db: Session = De
 
 
 @router.websocket("/{session_id}/ws")
-async def ws(websocket: WebSocket, session_id: str, token: str):
-    """Live updates. Browsers can't set headers on WebSockets, so the access token comes as ?token=."""
+async def ws(websocket: WebSocket, session_id: str):
+    """Live updates.
+
+    Browsers can't set headers on WebSockets, and a token in the URL ends up in proxy and
+    access logs. So the client connects, then sends {"type": "auth", "token": "<access token>"}
+    as its first message. Nothing is pushed until that succeeds."""
+    await websocket.accept()
     try:
-        payload = decode_token(token, "access")
-    except jwt.PyJWTError:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_TIMEOUT_S)
+        token = str(first.get("token", "")) if isinstance(first, dict) else ""
+    except (asyncio.TimeoutError, ValueError):
         await websocket.close(code=4401)
+        return
+    except WebSocketDisconnect:
         return
     db = SessionLocal()
     try:
+        try:
+            user, _ = user_from_access_token(db, token)
+        except AuthError:
+            await websocket.close(code=4401)
+            return
         sess = db.get(LearningSession, session_id)
-        user = db.get(User, payload["sub"])
-        allowed = sess and user and sess.org_id == user.org_id and (user.role != Role.LEARNER or sess.learner_id == user.id)
+        allowed = (sess and sess.org_id == user.org_id
+                   and (user.role != Role.LEARNER or sess.learner_id == user.id))
     finally:
         db.close()
     if not allowed:
         await websocket.close(code=4404)
         return
-    await websocket.accept()
     await hub.subscribe(session_id, websocket)
+    await websocket.send_json({"type": "ready"})
     try:
         while True:
             await websocket.receive_text()  # keepalive pings from the client

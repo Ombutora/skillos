@@ -1,10 +1,12 @@
 import hashlib
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.pagination import paginate
 from app.api.schemas import JobOut, Page, VideoOut
 from app.core.audit import audit
 from app.core.config import get_settings
@@ -45,7 +47,7 @@ async def upload(file: UploadFile = File(...), title: str = Form(..., max_length
     dest_dir = s.storage_dir / "videos" / user.org_id
     dest_dir.mkdir(parents=True, exist_ok=True)
     sha, size, limit = hashlib.sha256(head), len(head), s.max_upload_mb * 1024 * 1024
-    tmp = dest_dir / f".upload-{hashlib.md5(title.encode() + head).hexdigest()}"
+    tmp = dest_dir / f".upload-{uuid.uuid4().hex}"  # unique per request, so concurrent uploads never share a file
     with open(tmp, "wb") as out:
         out.write(head)
         while chunk := await file.read(1024 * 1024):
@@ -72,9 +74,8 @@ async def upload(file: UploadFile = File(...), title: str = Form(..., max_length
 
 @router.get("/videos", response_model=Page[VideoOut])
 def list_videos(limit: int = 20, offset: int = 0, user: User = Depends(require(*EDITORS)), db: Session = Depends(get_db)):
-    rows = db.scalars(select(UploadedVideo).where(UploadedVideo.org_id == user.org_id)
-                      .order_by(UploadedVideo.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, select(UploadedVideo).where(UploadedVideo.org_id == user.org_id)
+                      .order_by(UploadedVideo.created_at.desc()), limit, offset)
 
 
 @router.get("/videos/{video_id}", response_model=VideoOut)
