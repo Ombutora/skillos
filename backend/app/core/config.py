@@ -2,6 +2,7 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Literal
 
+from pydantic import AliasChoices, Field
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 VERSION = "0.2.0"
@@ -63,15 +64,15 @@ class Settings(BaseSettings):
     # Audit log entries older than this are deleted (0 = keep forever).
     audit_retention_days: int = 0
 
-    # OpenAI. Read without the SKILLOS_ prefix so the standard variable works.
-    openai_api_key: str | None = None
-    openai_model: str | None = None
-    openai_transcription_model: str | None = None
+    # OpenAI. Read with or without the SKILLOS_ prefix, from the environment or .env, so the standard names work.
+    openai_api_key: str | None = Field(default=None, validation_alias=AliasChoices("SKILLOS_OPENAI_API_KEY", "OPENAI_API_KEY"))
+    openai_model: str | None = Field(default=None, validation_alias=AliasChoices("SKILLOS_OPENAI_MODEL", "OPENAI_MODEL"))
+    openai_transcription_model: str | None = Field(default=None, validation_alias=AliasChoices("SKILLOS_OPENAI_TRANSCRIPTION_MODEL", "OPENAI_TRANSCRIPTION_MODEL"))
 
     # Which provider handles chat/vision calls: "openai" or "hf" (Hugging Face Inference Providers).
     ai_provider: Literal["openai", "hf"] = "openai"
     # Hugging Face. HF_TOKEN is also read without the prefix.
-    hf_token: str | None = None
+    hf_token: str | None = Field(default=None, validation_alias=AliasChoices("SKILLOS_HF_TOKEN", "HF_TOKEN"))
     hf_model: str | None = None  # a vision-capable chat model, e.g. Qwen/Qwen2.5-VL-72B-Instruct
     hf_base_url: str = "https://router.huggingface.co/v1"
 
@@ -115,14 +116,7 @@ def production_problems(s: Settings) -> list[str]:
 
 @lru_cache
 def get_settings() -> Settings:
-    import os
-
     s = Settings()
-    # Allow the standard OPENAI_* names.
-    s.openai_api_key = s.openai_api_key or os.getenv("OPENAI_API_KEY")
-    s.openai_model = s.openai_model or os.getenv("OPENAI_MODEL")
-    s.openai_transcription_model = s.openai_transcription_model or os.getenv("OPENAI_TRANSCRIPTION_MODEL")
-    s.hf_token = s.hf_token or os.getenv("HF_TOKEN")
     if s.is_production and (problems := production_problems(s)):
         raise RuntimeError("Unsafe production configuration:\n  - " + "\n  - ".join(problems))
     return s

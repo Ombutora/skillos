@@ -12,7 +12,7 @@ os.environ.update({
     "SKILLOS_JWT_SECRET": "test-secret-key-that-is-long-enough-for-hs256",
 })
 for k in ("OPENAI_API_KEY", "OPENAI_MODEL", "SKILLOS_OPENAI_API_KEY", "SKILLOS_OPENAI_MODEL", "SKILLOS_REDIS_URL",
-          "OPENAI_TRANSCRIPTION_MODEL", "SKILLOS_AI_PROVIDER", "HF_TOKEN", "SKILLOS_HF_TOKEN", "SKILLOS_HF_MODEL",
+          "OPENAI_TRANSCRIPTION_MODEL", "SKILLOS_OPENAI_TRANSCRIPTION_MODEL", "SKILLOS_AI_PROVIDER", "HF_TOKEN", "SKILLOS_HF_TOKEN", "SKILLOS_HF_MODEL",
           "SKILLOS_WHISPER_MODEL"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -25,6 +25,9 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from argon2 import PasswordHasher  # noqa: E402
 
+from app.core import config  # noqa: E402
+
+config.Settings.model_config["env_file"] = None  # a developer's .env must not leak into tests
 from app.core import ratelimit  # noqa: E402
 from app.identity import security  # noqa: E402
 
