@@ -36,10 +36,6 @@ router = APIRouter(prefix="/sessions", tags=["sessions"])
 WS_AUTH_TIMEOUT_S = 10
 
 
-def _raise(e: SessionError):
-    raise HTTPException(e.status, {"code": e.code, "message": e.message})
-
-
 def _load(db: Session, session_id: str, user: User, write: bool = False) -> LearningSession:
     sess = same_org(db.get(LearningSession, session_id), user)
     if user.role == Role.LEARNER and sess.learner_id != user.id:
@@ -69,10 +65,7 @@ def _view(db: Session, sess: LearningSession) -> dict:
 def create(body: SessionCreateIn, user: User = Depends(require(Role.LEARNER, Role.EXPERT, Role.ADMIN)),
            db: Session = Depends(get_db)):
     skill = same_org(db.get(Skill, body.skill_id), user)
-    try:
-        sess = orch.create_session(db, user, skill, body.mode)
-    except SessionError as e:
-        _raise(e)
+    sess = orch.create_session(db, user, skill, body.mode)
     db.commit()
     return sess
 
@@ -98,10 +91,7 @@ def get(session_id: str, user: User = Depends(current_user), db: Session = Depen
 @router.post("/{session_id}/start")
 def start(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        briefing = orch.start(db, sess)
-    except SessionError as e:
-        _raise(e)
+    briefing = orch.start(db, sess)
     db.commit()
     _push(sess, "state")
     return {"session": SessionOut.model_validate(sess), "briefing": briefing}
@@ -110,10 +100,7 @@ def start(session_id: str, user: User = Depends(current_user), db: Session = Dep
 @router.post("/{session_id}/acknowledge", response_model=SessionOut)
 def acknowledge(session_id: str, body: AcknowledgeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.acknowledge(db, sess, body.safety_briefing_ack, body.recording_consent)
-    except SessionError as e:
-        _raise(e)
+    orch.acknowledge(db, sess, body.safety_briefing_ack, body.recording_consent)
     audit(db, user, "session.consent", "session", sess.id, recording_consent=body.recording_consent)
     db.commit()
     _push(sess, "state")
@@ -123,9 +110,9 @@ def acknowledge(session_id: str, body: AcknowledgeIn, user: User = Depends(curre
 def _submit(db: Session, sess: LearningSession, step_id: str, items: list[dict], source: str) -> EvidenceResultOut:
     try:
         vr, verdict = orch.submit_evidence(db, sess, step_id, items, source)
-    except SessionError as e:
+    except SessionError:
         db.commit()  # keep out_of_sequence events
-        _raise(e)
+        raise
     db.commit()
     out = EvidenceResultOut(validation=ValidationOut.model_validate(vr), session=SessionOut.model_validate(sess),
                             next_action=verdict.next_action)
@@ -204,10 +191,7 @@ def assist(session_id: str, body: AssistIn, user: User = Depends(current_user), 
         raise HTTPException(409, "no current step")
     g = graph_for(db, sess)
     ans = instruction.answer(db, sess.org_id, g, g.step(sess.current_step), body.question)
-    try:
-        orch.record_assistance(db, sess, "question", {"source": ans["source"]})
-    except SessionError as e:
-        _raise(e)
+    orch.record_assistance(db, sess, "question", {"source": ans["source"]})
     db.commit()
     return ans
 
@@ -215,10 +199,7 @@ def assist(session_id: str, body: AssistIn, user: User = Depends(current_user), 
 @router.post("/{session_id}/escalate", response_model=SessionOut)
 def escalate(session_id: str, body: EscalateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.escalate(db, sess, body.reason)
-    except SessionError as e:
-        _raise(e)
+    orch.escalate(db, sess, body.reason)
     db.commit()
     _push(sess, "state")
     return sess
@@ -228,10 +209,7 @@ def escalate(session_id: str, body: EscalateIn, user: User = Depends(current_use
 def signoff(session_id: str, body: SignoffIn, user: User = Depends(require(Role.EXPERT, Role.ADMIN)),
             db: Session = Depends(get_db)):
     sess = same_org(db.get(LearningSession, session_id), user)
-    try:
-        orch.instructor_signoff(db, sess, user, body.approved, body.comment)
-    except SessionError as e:
-        _raise(e)
+    orch.instructor_signoff(db, sess, user, body.approved, body.comment)
     audit(db, user, "session.signoff", "session", sess.id, approved=body.approved, step=sess.current_step)
     db.commit()
     _push(sess, "state")
@@ -242,10 +220,7 @@ def signoff(session_id: str, body: SignoffIn, user: User = Depends(require(Role.
 def complete(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generates the competency report. Only possible once the engine has reached COMPLETED (or ABANDONED)."""
     sess = _load(db, session_id, user)
-    try:
-        rep = generate_report(db, sess)
-    except SessionError as e:
-        _raise(e)
+    rep = generate_report(db, sess)
     db.commit()
     return rep
 
@@ -253,10 +228,7 @@ def complete(session_id: str, user: User = Depends(current_user), db: Session = 
 @router.post("/{session_id}/abandon", response_model=SessionOut)
 def abandon(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.abandon(db, sess)
-    except SessionError as e:
-        _raise(e)
+    orch.abandon(db, sess)
     db.commit()
     _push(sess, "state")
     return sess
