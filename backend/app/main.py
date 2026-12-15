@@ -9,7 +9,7 @@ from fastapi.responses import JSONResponse, Response
 from sqlalchemy import text
 
 import app.models  # noqa: F401  (register tables)
-from app.ai.gateway import ai_available
+from app.ai.gateway import ai_available, model_name, provider, transcription_backend
 from app.api import scim
 from app.api.v1 import admin, assessments, auth, sessions, skills, sso, videos
 from app.core.config import get_settings
@@ -147,8 +147,10 @@ def metrics():
 def capabilities(_=Depends(current_user)):
     """What is actually configured, so the UI can show limitations instead of pretending."""
     s = get_settings()
-    return {"ai": ai_available(), "detector": detector_status(), "ffmpeg": bool(shutil.which("ffmpeg")),
-            "self_registration": s.allow_self_registration, "version": VERSION}
+    return {"ai": ai_available(), "ai_provider": provider(), "ai_model": model_name(),
+            "transcription": transcription_backend(), "detector": detector_status(),
+            "ffmpeg": bool(shutil.which("ffmpeg")), "self_registration": s.allow_self_registration,
+            "version": VERSION}
 
 
 @app.get(f"{API}/system/public-config", tags=["system"])
