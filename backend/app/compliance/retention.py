@@ -5,6 +5,7 @@ observations and scores derived from them stay; only the image files are removed
 `ActionObservation.frame_path` is cleared, so nothing points at a deleted file.
 """
 
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -13,6 +14,7 @@ from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.config import get_settings
+from app.core.db import SessionLocal
 from app.models import ActionObservation
 
 log = logging.getLogger(__name__)
@@ -83,3 +85,24 @@ def purge_expired_records(db: Session, now: datetime | None = None) -> dict:
     if any(out.values()):
         log.info("retention: removed %s", out)
     return out
+
+
+PURGE_INTERVAL_S = 6 * 3600
+
+
+def purge_once() -> None:
+    with SessionLocal() as db:
+        purge_expired_frames(db)
+        purge_expired_records(db)
+
+
+async def purge_periodically() -> None:
+    """Apply retention policies at startup and then every few hours. Runs for the life of the API process.
+
+    Safe with several replicas: every step is an idempotent delete."""
+    while True:
+        try:
+            await asyncio.to_thread(purge_once)
+        except Exception:
+            log.exception("retention purge failed")
+        await asyncio.sleep(PURGE_INTERVAL_S)

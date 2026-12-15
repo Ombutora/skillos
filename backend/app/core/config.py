@@ -4,6 +4,7 @@ from typing import Literal
 
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
+VERSION = "0.2.0"
 DEV_JWT_SECRET = "change-me-in-production-dev-only-secret-0000"
 
 

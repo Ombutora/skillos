@@ -55,12 +55,13 @@ skillos/
 ├── backend/                 FastAPI service
 │   ├── app/
 │   │   ├── core/            config, db, request context, observability, rate limit
-│   │   ├── identity/        sign-in sessions, tokens, passwords, OIDC, secret encryption
+│   │   ├── identity/        account rules, sign-in sessions, tokens, OIDC, secret encryption
 │   │   ├── compliance/      audit log, retention purges
 │   │   ├── models/          SQLAlchemy ORM (one file per domain)
 │   │   ├── api/v1/          routers: auth, sso, admin, skills, videos, extraction, sessions, assessments
 │   │   ├── api/schemas/     request/response models, one module per router
 │   │   ├── api/deps.py      auth dependencies (current user, roles, org scoping)
+│   │   ├── api/system.py    health, readiness, metrics, capabilities
 │   │   ├── skillgraph/      JSON schema (Pydantic), validator, NetworkX graph
 │   │   ├── sessions/        state machine + orchestrator
 │   │   ├── validation/      deterministic evidence evaluation
