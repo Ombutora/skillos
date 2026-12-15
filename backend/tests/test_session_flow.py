@@ -311,7 +311,7 @@ def test_expired_camera_frames_are_purged(client, learner, vision, db):
 
     from sqlalchemy import select
 
-    from app.core.retention import purge_expired_frames
+    from app.compliance.retention import purge_expired_frames
     from app.models import ActionObservation
 
     run = Run(client, learner, "solar_installation_001")

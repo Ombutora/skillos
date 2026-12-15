@@ -124,15 +124,19 @@ Camera frames uploaded as evidence are deleted after `SKILLOS_EVIDENCE_FRAME_RET
 
 ```
 backend/app/
-  core/         config, db, security, sessions, OIDC, crypto, observability, rate limit, audit, retention
-  api/scim.py   SCIM 2.0 provisioning
-  models/       SQLAlchemy models
+  core/         config, db, request context, observability, rate limit
+  identity/     sign-in sessions and tokens, password hashing, OIDC, secret encryption
+  compliance/   audit log, retention purges
+  models/       SQLAlchemy models (org, identity, audit, skill, session, video, assessment)
   api/v1/       routers
+  api/schemas/  request and response models, one module per router
+  api/deps.py   auth dependencies (current user, roles, org scoping)
+  api/scim.py   SCIM 2.0 provisioning
   skillgraph/   schema, validator, graph, publish service
   sessions/     state machine, orchestrator, websocket hub
   validation/   evidence evaluation
   assessment/   scoring and competency
-  ai/           OpenAI gateway, extraction, observation, instruction
+  ai/           AI gateway (OpenAI or Hugging Face), extraction, observation, instruction
   video/        FFmpeg processing, extraction pipeline
   cv/           detector interface
   seed/         demo data and the three solar modules
@@ -140,9 +144,9 @@ frontend/src/
   api/          typed client with token refresh
   auth/         auth context
   components/   app shell and UI primitives
-  features/     learning workspace panels
+  features/     page sections: learning workspace panels, admin console tabs
   hooks/        data, camera and live-session hooks
-  pages/        routes
+  pages/        one file per route
 docs/           architecture, deployment, identity (SSO/SCIM)
 backend/migrations/  Alembic migrations
 .github/workflows/   CI

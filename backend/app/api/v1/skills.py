@@ -2,11 +2,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_user, require, same_org
 from app.api.pagination import paginate
-from app.api.schemas import Page, PublishIn, SkillCreateIn, SkillDetailOut, SkillOut, SkillUpdateIn, VersionOut
-from app.core.audit import audit
+from app.api.schemas.common import Page
+from app.api.schemas.skills import (
+    PublishIn,
+    SkillCreateIn,
+    SkillDetailOut,
+    SkillOut,
+    SkillUpdateIn,
+    VersionOut,
+)
+from app.compliance.audit import audit
 from app.core.db import get_db
-from app.core.deps import current_user, require, same_org
 from app.models import Role, Skill, SkillVersion, User
 from app.skillgraph import service
 from app.skillgraph.graph import happy_path, to_networkx

@@ -12,8 +12,8 @@ import jwt
 import pytest
 from cryptography.hazmat.primitives.asymmetric import rsa
 
-from app.core import oidc
 from app.core.config import Settings, get_settings, production_problems
+from app.identity import oidc
 from app.seed.demo import DEMO_PASSWORD
 
 API = "/api/v1"

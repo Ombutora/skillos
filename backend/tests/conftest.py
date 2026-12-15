@@ -25,7 +25,8 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from argon2 import PasswordHasher  # noqa: E402
 
-from app.core import ratelimit, security  # noqa: E402
+from app.core import ratelimit  # noqa: E402
+from app.identity import security  # noqa: E402
 
 security._hasher = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)  # fast hashing for tests only
 from app.core.db import Base, SessionLocal, engine  # noqa: E402

@@ -11,12 +11,12 @@ from sqlalchemy import text
 import app.models  # noqa: F401  (register tables)
 from app.ai.gateway import ai_available, model_name, provider, transcription_backend
 from app.api import scim
+from app.api.deps import current_user
 from app.api.v1 import admin, assessments, auth, sessions, skills, sso, videos
+from app.compliance.retention import purge_expired_frames, purge_expired_records
 from app.core.config import get_settings
 from app.core.db import Base, SessionLocal, engine
-from app.core.deps import current_user
 from app.core.observability import ObservabilityMiddleware, configure_logging, metrics_body
-from app.core.retention import purge_expired_frames, purge_expired_records
 from app.cv.detector import detector_status
 from app.sessions import hub
 from app.sessions.orchestrator import SessionError

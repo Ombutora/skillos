@@ -6,12 +6,13 @@ from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPExcepti
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require, same_org
 from app.api.pagination import paginate
-from app.api.schemas import JobOut, Page, VideoOut
-from app.core.audit import audit
+from app.api.schemas.common import Page
+from app.api.schemas.videos import JobOut, VideoOut
+from app.compliance.audit import audit
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.deps import require, same_org
 from app.models import ProcessingJob, Role, SkillVersion, UploadedVideo, User
 from app.video.pipeline import enqueue
 

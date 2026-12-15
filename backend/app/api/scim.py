@@ -17,11 +17,11 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
-from app.core.audit import audit
-from app.core.auth import as_utc, revoke_all
+from app.compliance.audit import audit
 from app.core.config import get_settings
-from app.core.crypto import token_hash
 from app.core.db import get_db
+from app.identity.auth import as_utc, revoke_all
+from app.identity.crypto import token_hash
 from app.models import IdentityProvider, Role, ScimToken, User
 
 router = APIRouter(prefix="/scim/v2", tags=["scim"])

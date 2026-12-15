@@ -14,7 +14,7 @@ from sqlalchemy.orm import Session
 
 from app.core import context
 from app.core.config import get_settings
-from app.core.security import create_access_token, create_refresh_token, decode_token
+from app.identity.security import create_access_token, create_refresh_token, decode_token
 from app.models import AuthSession, User
 
 

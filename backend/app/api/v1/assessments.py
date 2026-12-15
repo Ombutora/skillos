@@ -2,11 +2,12 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_user, require, same_org
 from app.api.pagination import paginate
-from app.api.schemas import CompetencyOut, Page, ReportOut
+from app.api.schemas.assessments import CompetencyOut, ReportOut
+from app.api.schemas.common import Page
 from app.assessment.scoring import CRITERIA, LEVELS
 from app.core.db import get_db
-from app.core.deps import current_user, require, same_org
 from app.models import AssessmentReport, Competency, LearningSession, Role, Skill, User
 
 router = APIRouter(tags=["assessment"])

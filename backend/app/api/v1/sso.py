@@ -19,15 +19,16 @@ from fastapi.responses import RedirectResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import SsoDiscoverOut, SsoExchangeIn, TokenOut
-from app.core import oidc
-from app.core.audit import audit
-from app.core.auth import as_utc, start_session
+from app.api.schemas.auth import TokenOut
+from app.api.schemas.sso import SsoDiscoverOut, SsoExchangeIn
+from app.compliance.audit import audit
 from app.core.config import get_settings
-from app.core.crypto import decrypt, token_hash
 from app.core.db import get_db
 from app.core.ratelimit import limiter
-from app.core.security import create_signed, decode_token
+from app.identity import oidc
+from app.identity.auth import as_utc, start_session
+from app.identity.crypto import decrypt, token_hash
+from app.identity.security import create_signed, decode_token
 from app.models import IdentityProvider, Organization, Role, SsoLoginCode, User
 
 router = APIRouter(prefix="/auth/sso", tags=["sso"])

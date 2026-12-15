@@ -5,11 +5,11 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
+from app.api.deps import current_user, require, same_org
 from app.api.pagination import paginate
-from app.api.schemas import (
+from app.api.schemas.auth import (
     AuthSessionOut,
     LoginIn,
-    Page,
     PasswordChangeIn,
     RefreshIn,
     RegisterIn,
@@ -18,13 +18,13 @@ from app.api.schemas import (
     UserOut,
     UserUpdateIn,
 )
-from app.core.audit import audit
-from app.core.auth import AuthError, as_utc, refresh_session, revoke, revoke_all, start_session
+from app.api.schemas.common import Page
+from app.compliance.audit import audit
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.deps import current_user, require, same_org
 from app.core.ratelimit import limiter
-from app.core.security import hash_password, verify_password
+from app.identity.auth import AuthError, as_utc, refresh_session, revoke, revoke_all, start_session
+from app.identity.security import hash_password, verify_password
 from app.models import AuthSession, IdentityProvider, Organization, Role, User
 
 router = APIRouter(tags=["auth"])

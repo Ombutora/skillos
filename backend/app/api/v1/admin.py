@@ -11,22 +11,22 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from app.api.deps import require
 from app.api.pagination import paginate
-from app.api.schemas import (
+from app.api.schemas.admin import (
     AuditLogOut,
     IdentityProviderIn,
     IdentityProviderOut,
-    Page,
-    ScimTokenCreatedOut,
     ScimTokenCreateIn,
+    ScimTokenCreatedOut,
     ScimTokenOut,
 )
+from app.api.schemas.common import Page
 from app.api.v1.sso import login_url
-from app.core import oidc
-from app.core.audit import audit
-from app.core.crypto import encrypt, new_secret, token_hash
+from app.compliance.audit import audit
 from app.core.db import SessionLocal, get_db
-from app.core.deps import require
+from app.identity import oidc
+from app.identity.crypto import encrypt, new_secret, token_hash
 from app.models import AuditLog, IdentityProvider, Role, ScimToken, User
 
 router = APIRouter(tags=["admin"])

@@ -1,7 +1,7 @@
 from sqlalchemy import Select, func, select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import Page
+from app.api.schemas.common import Page
 
 MAX_LIMIT = 100
 

@@ -4,8 +4,8 @@ from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from sqlalchemy.orm import Session
 
-from app.core.auth import AuthError, user_from_access_token
 from app.core.db import get_db
+from app.identity.auth import AuthError, user_from_access_token
 from app.models import Role, User
 
 _bearer = HTTPBearer(auto_error=False)

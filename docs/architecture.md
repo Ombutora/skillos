@@ -54,14 +54,18 @@ flowchart LR
 skillos/
 ├── backend/                 FastAPI service
 │   ├── app/
-│   │   ├── core/            config, db, security, deps, rate limit, audit
+│   │   ├── core/            config, db, request context, observability, rate limit
+│   │   ├── identity/        sign-in sessions, tokens, passwords, OIDC, secret encryption
+│   │   ├── compliance/      audit log, retention purges
 │   │   ├── models/          SQLAlchemy ORM (one file per domain)
-│   │   ├── api/v1/          routers: auth, skills, videos, extraction, sessions, assessments
+│   │   ├── api/v1/          routers: auth, sso, admin, skills, videos, extraction, sessions, assessments
+│   │   ├── api/schemas/     request/response models, one module per router
+│   │   ├── api/deps.py      auth dependencies (current user, roles, org scoping)
 │   │   ├── skillgraph/      JSON schema (Pydantic), validator, NetworkX graph
 │   │   ├── sessions/        state machine + orchestrator
 │   │   ├── validation/      deterministic evidence evaluation
 │   │   ├── assessment/      scoring + competency levels
-│   │   ├── ai/              OpenAI gateway, extraction & observation prompts
+│   │   ├── ai/              AI gateway (OpenAI or Hugging Face), extraction & observation prompts
 │   │   ├── video/           FFmpeg frame/audio extraction, scene sampling
 │   │   ├── cv/              detector interface (YOLO), frame-diff segmentation
 │   │   └── seed/skills/     three solar MVP modules (JSON skill graphs)

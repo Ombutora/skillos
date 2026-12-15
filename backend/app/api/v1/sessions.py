@@ -7,27 +7,27 @@ from sqlalchemy.orm import Session
 
 from app.ai import instruction, observation
 from app.ai.gateway import AIError
+from app.api.deps import current_user, require, same_org
 from app.api.pagination import paginate
-from app.api.schemas import (
+from app.api.schemas.assessments import ReportOut
+from app.api.schemas.common import Page
+from app.api.schemas.sessions import (
     AcknowledgeIn,
     AssistIn,
     EscalateIn,
     EvidenceIn,
     EvidenceResultOut,
-    Page,
-    ReportOut,
     SessionCreateIn,
     SessionOut,
     SignoffIn,
     ValidationOut,
 )
 from app.assessment.service import generate_report
-from app.core.audit import audit
+from app.compliance.audit import audit
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
-from app.core.deps import current_user, require, same_org
-from app.core.auth import AuthError, user_from_access_token
 from app.cv.detector import detect
+from app.identity.auth import AuthError, user_from_access_token
 from app.models import LearningSession, Role, Skill, User, ValidationResult
 from app.sessions import hub, orchestrator as orch
 from app.sessions.orchestrator import SessionError, graph_for
