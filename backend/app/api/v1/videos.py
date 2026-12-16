@@ -1,15 +1,18 @@
 import hashlib
+import uuid
 from pathlib import Path
 
 from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, HTTPException, UploadFile
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import JobOut, Page, VideoOut
-from app.core.audit import audit
+from app.api.deps import require, same_org
+from app.api.pagination import paginate
+from app.api.schemas.common import Page
+from app.api.schemas.videos import JobOut, VideoOut
+from app.compliance.audit import audit
 from app.core.config import get_settings
 from app.core.db import get_db
-from app.core.deps import require, same_org
 from app.models import ProcessingJob, Role, SkillVersion, UploadedVideo, User
 from app.video.pipeline import enqueue
 
@@ -45,7 +48,7 @@ async def upload(file: UploadFile = File(...), title: str = Form(..., max_length
     dest_dir = s.storage_dir / "videos" / user.org_id
     dest_dir.mkdir(parents=True, exist_ok=True)
     sha, size, limit = hashlib.sha256(head), len(head), s.max_upload_mb * 1024 * 1024
-    tmp = dest_dir / f".upload-{hashlib.md5(title.encode() + head).hexdigest()}"
+    tmp = dest_dir / f".upload-{uuid.uuid4().hex}"  # unique per request, so concurrent uploads never share a file
     with open(tmp, "wb") as out:
         out.write(head)
         while chunk := await file.read(1024 * 1024):
@@ -72,9 +75,8 @@ async def upload(file: UploadFile = File(...), title: str = Form(..., max_length
 
 @router.get("/videos", response_model=Page[VideoOut])
 def list_videos(limit: int = 20, offset: int = 0, user: User = Depends(require(*EDITORS)), db: Session = Depends(get_db)):
-    rows = db.scalars(select(UploadedVideo).where(UploadedVideo.org_id == user.org_id)
-                      .order_by(UploadedVideo.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, select(UploadedVideo).where(UploadedVideo.org_id == user.org_id)
+                      .order_by(UploadedVideo.created_at.desc()), limit, offset)
 
 
 @router.get("/videos/{video_id}", response_model=VideoOut)
@@ -92,11 +94,11 @@ def processing_status(video_id: str, user: User = Depends(require(*EDITORS)), db
 @router.post("/extraction/{video_id}", response_model=JobOut, status_code=202)
 def start_extraction(video_id: str, background: BackgroundTasks, user: User = Depends(require(*EDITORS)),
                      db: Session = Depends(get_db)):
-    from app.ai.gateway import ai_available
+    from app.ai.gateway import AINotConfigured, ai_available
 
     v = same_org(db.get(UploadedVideo, video_id), user)
     if not ai_available():
-        raise HTTPException(503, "AI is not configured: set OPENAI_API_KEY and OPENAI_MODEL to run extraction")
+        raise HTTPException(503, str(AINotConfigured()))
     job = ProcessingJob(org_id=v.org_id, video_id=v.id, kind="extraction")
     db.add(job)
     db.flush()

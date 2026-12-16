@@ -2,10 +2,19 @@ from fastapi import APIRouter, Depends, HTTPException
 from sqlalchemy import or_, select
 from sqlalchemy.orm import Session
 
-from app.api.schemas import Page, PublishIn, SkillCreateIn, SkillDetailOut, SkillOut, SkillUpdateIn, VersionOut
-from app.core.audit import audit
+from app.api.deps import current_user, require, same_org
+from app.api.pagination import paginate
+from app.api.schemas.common import Page
+from app.api.schemas.skills import (
+    PublishIn,
+    SkillCreateIn,
+    SkillDetailOut,
+    SkillOut,
+    SkillUpdateIn,
+    VersionOut,
+)
+from app.compliance.audit import audit
 from app.core.db import get_db
-from app.core.deps import current_user, require, same_org
 from app.models import Role, Skill, SkillVersion, User
 from app.skillgraph import service
 from app.skillgraph.graph import happy_path, to_networkx
@@ -24,7 +33,6 @@ def _err(e: service.SkillError):
 def list_skills(q: str | None = None, domain: str | None = None, difficulty: str | None = None,
                 published_only: bool = False, limit: int = 20, offset: int = 0,
                 user: User = Depends(current_user), db: Session = Depends(get_db)):
-    limit = max(1, min(limit, 100))
     stmt = select(Skill).where(Skill.org_id == user.org_id)
     if user.role == Role.LEARNER or published_only:
         stmt = stmt.where(Skill.published_version_id.is_not(None))
@@ -35,8 +43,7 @@ def list_skills(q: str | None = None, domain: str | None = None, difficulty: str
         stmt = stmt.where(Skill.domain == domain)
     if difficulty:
         stmt = stmt.where(Skill.difficulty == difficulty)
-    rows = db.scalars(stmt.order_by(Skill.title)).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, stmt.order_by(Skill.title), limit, offset)
 
 
 @router.post("", response_model=SkillDetailOut, status_code=201)

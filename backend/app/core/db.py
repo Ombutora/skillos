@@ -11,9 +11,13 @@ class Base(DeclarativeBase):
 
 
 def make_engine(url: str):
-    kwargs = {"pool_pre_ping": True}
+    s = get_settings()
+    kwargs: dict = {"pool_pre_ping": True}
     if url.startswith("sqlite"):
         kwargs["connect_args"] = {"check_same_thread": False}
+    else:
+        kwargs.update(pool_size=s.db_pool_size, max_overflow=s.db_max_overflow,
+                      pool_timeout=s.db_pool_timeout_s, pool_recycle=s.db_pool_recycle_s)
     return create_engine(url, **kwargs)
 
 

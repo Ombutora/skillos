@@ -54,14 +54,19 @@ flowchart LR
 skillos/
 ├── backend/                 FastAPI service
 │   ├── app/
-│   │   ├── core/            config, db, security, deps, rate limit, audit
+│   │   ├── core/            config, db, request context, observability, rate limit
+│   │   ├── identity/        account rules, sign-in sessions, tokens, OIDC, secret encryption
+│   │   ├── compliance/      audit log, retention purges
 │   │   ├── models/          SQLAlchemy ORM (one file per domain)
-│   │   ├── api/v1/          routers: auth, skills, videos, extraction, sessions, assessments
+│   │   ├── api/v1/          routers: auth, sso, admin, skills, videos, extraction, sessions, assessments
+│   │   ├── api/schemas/     request/response models, one module per router
+│   │   ├── api/deps.py      auth dependencies (current user, roles, org scoping)
+│   │   ├── api/system.py    health, readiness, metrics, capabilities
 │   │   ├── skillgraph/      JSON schema (Pydantic), validator, NetworkX graph
 │   │   ├── sessions/        state machine + orchestrator
 │   │   ├── validation/      deterministic evidence evaluation
 │   │   ├── assessment/      scoring + competency levels
-│   │   ├── ai/              OpenAI gateway, extraction & observation prompts
+│   │   ├── ai/              AI gateway (OpenAI or Hugging Face), extraction & observation prompts
 │   │   ├── video/           FFmpeg frame/audio extraction, scene sampling
 │   │   ├── cv/              detector interface (YOLO), frame-diff segmentation
 │   │   └── seed/skills/     three solar MVP modules (JSON skill graphs)
@@ -157,7 +162,8 @@ Any non-terminal state can move to `ABANDONED`.
 | LLM output drifts from schema | Strict JSON schema, Pydantic re-validation, deterministic compiler |
 | Hallucinated steps | Evidence refs per step, confidence flags, mandatory expert approval |
 | Cost/latency of video analysis | Scene-change sampling, per-segment keyframes, background jobs |
-| Privacy of learner video | Consent per session, org-scoped access, retention policy, frames not stored unless opted in |
+| Privacy of learner video | Consent per session (camera evidence is refused without it), org-scoped access, session frames deleted after `SKILLOS_EVIDENCE_FRAME_RETENTION_DAYS` (default 30) |
+| Several API replicas | Rate-limit counters and live session updates go through Redis when `SKILLOS_REDIS_URL` is set; without it they are per process |
 
 ## 10. First demonstrable milestone (M1)
 

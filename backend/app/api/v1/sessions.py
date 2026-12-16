@@ -1,41 +1,39 @@
+import asyncio
 import uuid
 
-import jwt
 from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile, WebSocket, WebSocketDisconnect
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.ai import instruction, observation
 from app.ai.gateway import AIError
-from app.api.schemas import (
+from app.api.deps import current_user, require, same_org
+from app.api.pagination import paginate
+from app.api.schemas.assessments import ReportOut
+from app.api.schemas.common import Page
+from app.api.schemas.sessions import (
     AcknowledgeIn,
     AssistIn,
     EscalateIn,
     EvidenceIn,
     EvidenceResultOut,
-    Page,
-    ReportOut,
     SessionCreateIn,
     SessionOut,
     SignoffIn,
     ValidationOut,
 )
 from app.assessment.service import generate_report
-from app.core.audit import audit
+from app.compliance.audit import audit
 from app.core.config import get_settings
 from app.core.db import SessionLocal, get_db
-from app.core.deps import current_user, require, same_org
-from app.core.security import decode_token
 from app.cv.detector import detect
+from app.identity.auth import AuthError, user_from_access_token
 from app.models import LearningSession, Role, Skill, User, ValidationResult
 from app.sessions import hub, orchestrator as orch
 from app.sessions.orchestrator import SessionError, graph_for
 
 router = APIRouter(prefix="/sessions", tags=["sessions"])
-
-
-def _raise(e: SessionError):
-    raise HTTPException(e.status, {"code": e.code, "message": e.message})
+WS_AUTH_TIMEOUT_S = 10
 
 
 def _load(db: Session, session_id: str, user: User, write: bool = False) -> LearningSession:
@@ -67,10 +65,7 @@ def _view(db: Session, sess: LearningSession) -> dict:
 def create(body: SessionCreateIn, user: User = Depends(require(Role.LEARNER, Role.EXPERT, Role.ADMIN)),
            db: Session = Depends(get_db)):
     skill = same_org(db.get(Skill, body.skill_id), user)
-    try:
-        sess = orch.create_session(db, user, skill, body.mode)
-    except SessionError as e:
-        _raise(e)
+    sess = orch.create_session(db, user, skill, body.mode)
     db.commit()
     return sess
 
@@ -85,8 +80,7 @@ def list_sessions(learner_id: str | None = None, state: str | None = None, limit
         q = q.where(LearningSession.learner_id == learner_id)
     if state:
         q = q.where(LearningSession.state == state)
-    rows = db.scalars(q.order_by(LearningSession.created_at.desc())).all()
-    return Page(items=rows[offset:offset + limit], total=len(rows), limit=limit, offset=offset)
+    return paginate(db, q.order_by(LearningSession.created_at.desc()), limit, offset)
 
 
 @router.get("/{session_id}")
@@ -97,10 +91,7 @@ def get(session_id: str, user: User = Depends(current_user), db: Session = Depen
 @router.post("/{session_id}/start")
 def start(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        briefing = orch.start(db, sess)
-    except SessionError as e:
-        _raise(e)
+    briefing = orch.start(db, sess)
     db.commit()
     _push(sess, "state")
     return {"session": SessionOut.model_validate(sess), "briefing": briefing}
@@ -109,10 +100,7 @@ def start(session_id: str, user: User = Depends(current_user), db: Session = Dep
 @router.post("/{session_id}/acknowledge", response_model=SessionOut)
 def acknowledge(session_id: str, body: AcknowledgeIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.acknowledge(db, sess, body.safety_briefing_ack, body.recording_consent)
-    except SessionError as e:
-        _raise(e)
+    orch.acknowledge(db, sess, body.safety_briefing_ack, body.recording_consent)
     audit(db, user, "session.consent", "session", sess.id, recording_consent=body.recording_consent)
     db.commit()
     _push(sess, "state")
@@ -122,9 +110,9 @@ def acknowledge(session_id: str, body: AcknowledgeIn, user: User = Depends(curre
 def _submit(db: Session, sess: LearningSession, step_id: str, items: list[dict], source: str) -> EvidenceResultOut:
     try:
         vr, verdict = orch.submit_evidence(db, sess, step_id, items, source)
-    except SessionError as e:
+    except SessionError:
         db.commit()  # keep out_of_sequence events
-        _raise(e)
+        raise
     db.commit()
     out = EvidenceResultOut(validation=ValidationOut.model_validate(vr), session=SessionOut.model_validate(sess),
                             next_action=verdict.next_action)
@@ -156,9 +144,12 @@ _IMG = {b"\xff\xd8\xff": ".jpg", b"\x89PNG": ".png"}
 
 
 @router.post("/{session_id}/observe", response_model=EvidenceResultOut)
-async def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
-                  frame: UploadFile = File(...), user: User = Depends(current_user)):
-    """Camera frame → detector hints → observation agent → deterministic validation."""
+def observe(session_id: str, step_id: str = Form(...), method_index: int = Form(...),
+            frame: UploadFile = File(...), user: User = Depends(current_user)):
+    """Camera frame → detector hints → observation agent → deterministic validation.
+
+    A plain `def` on purpose: FastAPI runs it in a worker thread, so the blocking
+    database work and OpenAI call don't stall the event loop for other requests."""
     db = SessionLocal()
     try:
         sess = _load(db, session_id, user, write=True)
@@ -166,7 +157,7 @@ async def observe(session_id: str, step_id: str = Form(...), method_index: int =
             raise HTTPException(403, "camera evidence requires recording consent for this session")
         if step_id != sess.current_step:
             raise HTTPException(409, {"code": "out_of_sequence", "message": f"current step is '{sess.current_step}'"})
-        data = await frame.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
+        data = frame.file.read(get_settings().max_evidence_image_mb * 1024 * 1024 + 1)
         if len(data) > get_settings().max_evidence_image_mb * 1024 * 1024:
             raise HTTPException(413, "image too large")
         ext = next((e for sig, e in _IMG.items() if data.startswith(sig)), None)
@@ -200,10 +191,7 @@ def assist(session_id: str, body: AssistIn, user: User = Depends(current_user), 
         raise HTTPException(409, "no current step")
     g = graph_for(db, sess)
     ans = instruction.answer(db, sess.org_id, g, g.step(sess.current_step), body.question)
-    try:
-        orch.record_assistance(db, sess, "question", {"source": ans["source"]})
-    except SessionError as e:
-        _raise(e)
+    orch.record_assistance(db, sess, "question", {"source": ans["source"]})
     db.commit()
     return ans
 
@@ -211,10 +199,7 @@ def assist(session_id: str, body: AssistIn, user: User = Depends(current_user), 
 @router.post("/{session_id}/escalate", response_model=SessionOut)
 def escalate(session_id: str, body: EscalateIn, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.escalate(db, sess, body.reason)
-    except SessionError as e:
-        _raise(e)
+    orch.escalate(db, sess, body.reason)
     db.commit()
     _push(sess, "state")
     return sess
@@ -224,10 +209,7 @@ def escalate(session_id: str, body: EscalateIn, user: User = Depends(current_use
 def signoff(session_id: str, body: SignoffIn, user: User = Depends(require(Role.EXPERT, Role.ADMIN)),
             db: Session = Depends(get_db)):
     sess = same_org(db.get(LearningSession, session_id), user)
-    try:
-        orch.instructor_signoff(db, sess, user, body.approved, body.comment)
-    except SessionError as e:
-        _raise(e)
+    orch.instructor_signoff(db, sess, user, body.approved, body.comment)
     audit(db, user, "session.signoff", "session", sess.id, approved=body.approved, step=sess.current_step)
     db.commit()
     _push(sess, "state")
@@ -238,10 +220,7 @@ def signoff(session_id: str, body: SignoffIn, user: User = Depends(require(Role.
 def complete(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     """Generates the competency report. Only possible once the engine has reached COMPLETED (or ABANDONED)."""
     sess = _load(db, session_id, user)
-    try:
-        rep = generate_report(db, sess)
-    except SessionError as e:
-        _raise(e)
+    rep = generate_report(db, sess)
     db.commit()
     return rep
 
@@ -249,10 +228,7 @@ def complete(session_id: str, user: User = Depends(current_user), db: Session = 
 @router.post("/{session_id}/abandon", response_model=SessionOut)
 def abandon(session_id: str, user: User = Depends(current_user), db: Session = Depends(get_db)):
     sess = _load(db, session_id, user, write=True)
-    try:
-        orch.abandon(db, sess)
-    except SessionError as e:
-        _raise(e)
+    orch.abandon(db, sess)
     db.commit()
     _push(sess, "state")
     return sess
@@ -266,25 +242,38 @@ def events(session_id: str, user: User = Depends(current_user), db: Session = De
 
 
 @router.websocket("/{session_id}/ws")
-async def ws(websocket: WebSocket, session_id: str, token: str):
-    """Live updates. Browsers can't set headers on WebSockets, so the access token comes as ?token=."""
+async def ws(websocket: WebSocket, session_id: str):
+    """Live updates.
+
+    Browsers can't set headers on WebSockets, and a token in the URL ends up in proxy and
+    access logs. So the client connects, then sends {"type": "auth", "token": "<access token>"}
+    as its first message. Nothing is pushed until that succeeds."""
+    await websocket.accept()
     try:
-        payload = decode_token(token, "access")
-    except jwt.PyJWTError:
+        first = await asyncio.wait_for(websocket.receive_json(), timeout=WS_AUTH_TIMEOUT_S)
+        token = str(first.get("token", "")) if isinstance(first, dict) else ""
+    except (asyncio.TimeoutError, ValueError):
         await websocket.close(code=4401)
+        return
+    except WebSocketDisconnect:
         return
     db = SessionLocal()
     try:
+        try:
+            user, _ = user_from_access_token(db, token)
+        except AuthError:
+            await websocket.close(code=4401)
+            return
         sess = db.get(LearningSession, session_id)
-        user = db.get(User, payload["sub"])
-        allowed = sess and user and sess.org_id == user.org_id and (user.role != Role.LEARNER or sess.learner_id == user.id)
+        allowed = (sess and sess.org_id == user.org_id
+                   and (user.role != Role.LEARNER or sess.learner_id == user.id))
     finally:
         db.close()
     if not allowed:
         await websocket.close(code=4404)
         return
-    await websocket.accept()
     await hub.subscribe(session_id, websocket)
+    await websocket.send_json({"type": "ready"})
     try:
         while True:
             await websocket.receive_text()  # keepalive pings from the client

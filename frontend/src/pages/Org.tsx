@@ -1,8 +1,4 @@
-import { useState } from "react";
-import { api } from "../api/client";
-import type { Page, User } from "../api/types";
-import { useAuth } from "../auth/AuthContext";
-import { Badge, Button, Card, Empty, ErrorBox, Field, inputCls, LEVEL_TONE, Loading, PageHeader, Stat } from "../components/ui";
+import { Badge, Card, ErrorBox, LEVEL_TONE, Loading, PageHeader, Stat } from "../components/ui";
 import { useApi } from "../hooks/useApi";
 
 interface Overview {
@@ -63,74 +59,6 @@ export function OrgDashboard() {
             {Object.entries(o.sessions_by_state).length === 0 ? <p className="text-sm text-muted">No sessions yet.</p> :
               Object.entries(o.sessions_by_state).map(([s, n]) => <span key={s} className="rounded-lg bg-surface-2 px-3 py-1.5 text-sm">{s.replace(/_/g, " ").toLowerCase()} <span className="font-semibold tabular-nums">{n}</span></span>)}
           </div>
-        </Card>
-      </div>
-    </>
-  );
-}
-
-export function AdminPage() {
-  const { user } = useAuth();
-  const { data, error, loading, reload } = useApi<Page<User>>("/users?limit=200");
-  const [f, setF] = useState({ full_name: "", email: "", password: "", role: "learner" });
-  const [busy, setBusy] = useState(false);
-  const [err, setErr] = useState<string | null>(null);
-
-  const create = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setBusy(true);
-    setErr(null);
-    try {
-      await api("/users", { method: "POST", json: f });
-      setF({ full_name: "", email: "", password: "", role: "learner" });
-      reload();
-    } catch (x) {
-      setErr((x as Error).message);
-    } finally {
-      setBusy(false);
-    }
-  };
-  const deactivate = async (u: User) => {
-    if (!window.confirm(`Deactivate ${u.full_name}? They will no longer be able to sign in.`)) return;
-    try {
-      await api(`/users/${u.id}`, { method: "DELETE" });
-      reload();
-    } catch (x) {
-      setErr((x as Error).message);
-    }
-  };
-
-  return (
-    <>
-      <PageHeader title="Administration" subtitle="Manage the people in your organization." />
-      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
-        <section>
-          {loading ? <Loading /> : error ? <ErrorBox message={error} onRetry={reload} /> : data!.items.length === 0 ? <Empty title="No users" /> : (
-            <Card className="divide-y divide-line">
-              {data!.items.map((u) => (
-                <div key={u.id} className="flex items-center justify-between gap-3 p-4">
-                  <div className="min-w-0"><p className="truncate text-sm font-medium">{u.full_name}</p><p className="truncate text-xs text-muted">{u.email}</p></div>
-                  <div className="flex items-center gap-2"><Badge tone={u.role === "admin" ? "accent" : "neutral"}>{u.role}</Badge>
-                    {u.id !== user?.id && <Button variant="ghost" onClick={() => deactivate(u)}>Deactivate</Button>}</div>
-                </div>
-              ))}
-            </Card>
-          )}
-        </section>
-        <Card className="h-fit p-5">
-          <h2 className="mb-4 text-sm font-semibold">Add a person</h2>
-          <form onSubmit={create} className="space-y-3">
-            <Field label="Name"><input className={inputCls} required value={f.full_name} onChange={(e) => setF({ ...f, full_name: e.target.value })} /></Field>
-            <Field label="Email"><input className={inputCls} type="email" required value={f.email} onChange={(e) => setF({ ...f, email: e.target.value })} /></Field>
-            <Field label="Temporary password" hint="At least 10 characters. Share it securely."><input className={inputCls} type="password" required minLength={10} value={f.password} onChange={(e) => setF({ ...f, password: e.target.value })} /></Field>
-            <Field label="Role">
-              <select className={inputCls} value={f.role} onChange={(e) => setF({ ...f, role: e.target.value })}>
-                <option value="learner">Learner</option><option value="expert">Expert / instructor</option><option value="admin">Admin</option>
-              </select>
-            </Field>
-            {err && <ErrorBox message={err} />}
-            <Button type="submit" className="w-full" busy={busy}>Add person</Button>
-          </form>
         </Card>
       </div>
     </>

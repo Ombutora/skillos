@@ -5,12 +5,15 @@ from pathlib import Path
 
 _tmp = Path(tempfile.mkdtemp(prefix="skillos-test-"))
 os.environ.update({
-    "SKILLOS_DATABASE_URL": f"sqlite:///{(_tmp / 'test.db').as_posix()}",
+    # CI also runs the suite against PostgreSQL by setting SKILLOS_TEST_DATABASE_URL.
+    "SKILLOS_DATABASE_URL": os.environ.get("SKILLOS_TEST_DATABASE_URL") or f"sqlite:///{(_tmp / 'test.db').as_posix()}",
     "SKILLOS_STORAGE_DIR": str(_tmp / "storage"),
     "SKILLOS_SEED_DEMO_DATA": "false",
     "SKILLOS_JWT_SECRET": "test-secret-key-that-is-long-enough-for-hs256",
 })
-for k in ("OPENAI_API_KEY", "OPENAI_MODEL", "SKILLOS_OPENAI_API_KEY", "SKILLOS_OPENAI_MODEL", "SKILLOS_REDIS_URL"):
+for k in ("OPENAI_API_KEY", "OPENAI_MODEL", "SKILLOS_OPENAI_API_KEY", "SKILLOS_OPENAI_MODEL", "SKILLOS_REDIS_URL",
+          "OPENAI_TRANSCRIPTION_MODEL", "SKILLOS_OPENAI_TRANSCRIPTION_MODEL", "SKILLOS_AI_PROVIDER", "HF_TOKEN", "SKILLOS_HF_TOKEN", "SKILLOS_HF_MODEL",
+          "SKILLOS_WHISPER_MODEL"):
     os.environ.pop(k, None)
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -22,7 +25,11 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from argon2 import PasswordHasher  # noqa: E402
 
-from app.core import ratelimit, security  # noqa: E402
+from app.core import config  # noqa: E402
+
+config.Settings.model_config["env_file"] = None  # a developer's .env must not leak into tests
+from app.core import ratelimit  # noqa: E402
+from app.identity import security  # noqa: E402
 
 security._hasher = PasswordHasher(time_cost=1, memory_cost=1024, parallelism=1)  # fast hashing for tests only
 from app.core.db import Base, SessionLocal, engine  # noqa: E402

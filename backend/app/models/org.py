@@ -1,10 +1,15 @@
 import enum
+from datetime import datetime
+from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Boolean, Enum, ForeignKey, String
+from sqlalchemy import Boolean, DateTime, Enum, ForeignKey, Integer, String
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.db import Base
 from app.models.base import IdMixin, TimestampMixin
+
+if TYPE_CHECKING:
+    from app.models.identity import IdentityProvider
 
 
 class Role(str, enum.Enum):
@@ -22,6 +27,7 @@ class Organization(IdMixin, TimestampMixin, Base):
     recording_retention_days: Mapped[int | None] = mapped_column(default=30)
 
     users: Mapped[list["User"]] = relationship(back_populates="organization")
+    identity_provider: Mapped["IdentityProvider | None"] = relationship(back_populates="organization", uselist=False)
 
 
 class User(IdMixin, TimestampMixin, Base):
@@ -30,32 +36,17 @@ class User(IdMixin, TimestampMixin, Base):
     org_id: Mapped[str] = mapped_column(ForeignKey("organizations.id"), index=True)
     email: Mapped[str] = mapped_column(String(320), unique=True, index=True)
     full_name: Mapped[str] = mapped_column(String(200))
-    password_hash: Mapped[str] = mapped_column(String(300))
+    # None for people who only sign in through their company's identity provider.
+    password_hash: Mapped[str | None] = mapped_column(String(300))
     role: Mapped[Role] = mapped_column(Enum(Role, native_enum=False, length=20))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True)
 
+    # Where the account came from: "password" (created in SkillOS), "sso" (first SSO sign-in) or "scim".
+    source: Mapped[str] = mapped_column(String(20), default="password", server_default="password")
+    # The identity provider's id for this person: the OIDC `sub`, or the SCIM externalId.
+    external_id: Mapped[str | None] = mapped_column(String(255), index=True)
+    last_login_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    failed_logins: Mapped[int] = mapped_column(Integer, default=0, server_default="0")
+    locked_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
     organization: Mapped[Organization] = relationship(back_populates="users")
-
-
-class AuditLog(IdMixin, TimestampMixin, Base):
-    __tablename__ = "audit_logs"
-
-    org_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id"), index=True)
-    actor_id: Mapped[str | None] = mapped_column(ForeignKey("users.id"))
-    action: Mapped[str] = mapped_column(String(100), index=True)
-    target_type: Mapped[str | None] = mapped_column(String(50))
-    target_id: Mapped[str | None] = mapped_column(String(32))
-    details: Mapped[dict] = mapped_column(JSON, default=dict)
-
-
-class AICallLog(IdMixin, TimestampMixin, Base):
-    __tablename__ = "ai_call_logs"
-
-    org_id: Mapped[str | None] = mapped_column(ForeignKey("organizations.id"), index=True)
-    purpose: Mapped[str] = mapped_column(String(50))  # extraction | observation | instruction | report
-    model: Mapped[str | None] = mapped_column(String(100))
-    status: Mapped[str] = mapped_column(String(20))  # ok | error | invalid_output | not_configured
-    latency_ms: Mapped[int | None]
-    request_summary: Mapped[dict] = mapped_column(JSON, default=dict)
-    response_summary: Mapped[dict] = mapped_column(JSON, default=dict)
-    error: Mapped[str | None] = mapped_column(String(2000))

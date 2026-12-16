@@ -10,7 +10,7 @@ from pathlib import Path
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.core.security import hash_password
+from app.identity.security import hash_password
 from app.models import Organization, Role, Skill, User
 from app.skillgraph import service
 
